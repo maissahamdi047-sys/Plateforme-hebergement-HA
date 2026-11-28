@@ -60,7 +60,7 @@ Vérifier : `scripts/status.sh` sur chaque VM (bases, Redis, instances, VIP).
 | Reconstruire un réplica (secours manuel) | `scripts/rebuild-replica.sh` |
 | Exercice de panne | `scripts/drill.sh <app|lb|node|db>` |
 
-## Démo (sujet : avantages du Load Balancer)
+## Scénario:
 1. Ouvrir le HelpDesk, montrer l'en-tête `X-LB-Node` (curl -skI) et les stats HAProxy : répartition sur 4 instances.
 2. `drill.sh app` sur une VM : aucune coupure visible, instance marquée DOWN puis UP.
 3. `drill.sh lb` sur la VM porteuse de la VIP : la VIP passe à l'autre VM en quelques secondes.
