@@ -1,0 +1,24 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: pw }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r app/requirements.txt
+      - run: |
+          PGPASSWORD=pw psql -h 127.0.0.1 -U postgres -c "create role hd login password 'pw' createdb" -c "create database hd_test owner hd" -c "create database shop_test owner hd"
+      - run: tests/run.sh
+      - run: sudo apt-get install -y shellcheck && shellcheck -S warning scripts/*.sh redis/*.sh db/*.sh keepalived/*.sh

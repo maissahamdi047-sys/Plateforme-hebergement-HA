@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Architecture et scénarios SMCA</title>
+<style>
+:root{--bg:#f4f6f7;--sf:#fff;--sf2:#eaeff1;--ink:#12202a;--mute:#566873;--line:#cfd8dd;--acc:#0b6a86;--accI:#fff;--good:#1b7a47;--warn:#a85a08;--bad:#b3261e;--code:#0f1c24;--codeI:#d8e6ec;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1419;--sf:#141d24;--sf2:#1b2830;--ink:#e4edf1;--mute:#93a7b1;--line:#2a3a44;--acc:#4cc0e0;--accI:#06222c;--good:#4cc98a;--warn:#e8a04a;--bad:#ff8a80;--code:#091015;--codeI:#d0e2ea;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;padding:28px max(16px,env(safe-area-inset-right)) 64px max(16px,env(safe-area-inset-left))}
+.w{max-width:1000px;margin:0 auto;display:flex;flex-direction:column;gap:34px}
+h1,h2,h3{line-height:1.2;margin:0;text-wrap:balance}h1{font-size:clamp(26px,5vw,38px)}h2{font-size:22px}h3{font-size:16.5px}
+p{margin:0}.m{color:var(--mute)}.lead{max-width:70ch;margin-top:10px}
+section{display:flex;flex-direction:column;gap:14px;min-width:0}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:var(--sf2);padding:1px 5px;border-radius:3px}
+.sc{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--sf)}.sc svg{display:block;min-width:780px;width:100%;height:auto}
+.card{background:var(--sf);border:1px solid var(--line);border-radius:6px;padding:16px 18px;min-width:0}
+.tb{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--sf)}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:620px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600;font-size:13px}
+.sg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px}
+.s{background:var(--sf);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;min-width:0}
+.s>header{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.id{background:var(--bad);color:#fff;font-weight:700;border-radius:4px;padding:2px 9px;flex:none}
+.sb{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px}
+.sb dl{margin:0;display:grid;grid-template-columns:92px 1fr;gap:6px 12px;font-size:14px}.sb dt{color:var(--mute)}.sb dd{margin:0;min-width:0}
+.cmd{position:relative;background:var(--code);color:var(--codeI);border-radius:5px}
+.cmd pre{margin:0;padding:10px 70px 10px 12px;overflow-x:auto;font:12.5px/1.55 ui-monospace,Menlo,Consolas,monospace}
+.cmd button{position:absolute;top:6px;right:6px;font:500 11.5px system-ui;color:var(--codeI);background:transparent;border:1px solid #3b5160;border-radius:4px;padding:3px 9px;cursor:pointer}
+.cmd button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.wh{font-size:12px;color:var(--mute)}
+.ok{color:var(--good);font-weight:600}.wa{border-left:3px solid var(--warn);padding-left:12px}
+/* schéma */
+.nd{fill:var(--sf2);stroke:var(--line)}.vm{fill:var(--sf);stroke:var(--mute);stroke-width:1.2}.lb{fill:var(--sf);stroke:var(--acc);stroke-width:1.6}.dt{fill:var(--sf);stroke:var(--warn);stroke-width:1.4}.vp{fill:var(--acc)}
+.t{font:12px system-ui;fill:var(--ink)}.ts{font:10.5px system-ui;fill:var(--mute)}.th{font:600 13.5px system-ui;fill:var(--ink)}.tv{font:600 12.5px system-ui;fill:var(--accI)}
+.ln{stroke:var(--acc);stroke-width:1.6;fill:none}.lr{stroke:var(--warn);stroke-width:1.6;fill:none;stroke-dasharray:5 4}
+.mk{fill:var(--bad)}.mt{font:700 10.5px system-ui;fill:#fff;text-anchor:middle}.tg{fill:var(--good)}.tb2{fill:var(--mute)}.tgt{font:600 11px system-ui;fill:#fff}
+</style></head><body><div class="w">
+
+<header><h1>Plateforme d'hébergement : architecture et scénarios de continuité</h1>
+<p class="m lead">Sujet : les avantages d'un load balancer dans la chaîne de service d'une plateforme relevant d'un SMCA (ISO 22301). Le schéma montre où chaque panne se produit ; les sept scénarios donnent la panne à simuler, la réponse attendue, l'objectif et la preuve à produire.</p></header>
+
+<section id="archi"><h2>Architecture</h2>
+<div class="sc" role="img" aria-label="Un client atteint l'IP virtuelle 192.168.102.200, portée par HAProxy de VM1 ou de VM2. Chaque VM héberge HAProxy et keepalived, des instances HelpDesk et Boutique, PostgreSQL, Redis, Sentinel, Prometheus et Grafana. Les VM sont reliées par VRRP, la réplication PostgreSQL et la réplication Redis. Les marqueurs S1 à S7 situent les pannes des scénarios.">
+<svg viewBox="0 0 900 560" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker><marker id="w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--warn)"/></marker></defs>
+<rect class="nd" x="310" y="6" width="280" height="42" rx="4"/><text class="th" x="450" y="25" text-anchor="middle">Clients (navigateur)</text><text class="ts" x="450" y="40" text-anchor="middle">helpdesk · shop · grafana · stats  .lab.local</text>
+<line class="ln" x1="450" y1="48" x2="450" y2="68" marker-end="url(#a)"/>
+<rect class="vp" x="290" y="70" width="320" height="32" rx="4"/><text class="tv" x="450" y="91" text-anchor="middle">IP virtuelle 192.168.102.200 (VRRP)</text>
+<line class="ln" x1="380" y1="102" x2="220" y2="146" marker-end="url(#a)"/><line class="ln" x1="520" y1="102" x2="680" y2="146" marker-end="url(#a)"/>
+<!-- VM1 -->
+<rect class="vm" x="20" y="130" width="400" height="415" rx="6"/><text class="th" x="34" y="154">VM1</text><text class="ts" x="68" y="154">192.168.102.147</text>
+<rect class="tg" x="354" y="140" width="52" height="19" rx="3"/><text class="tgt" x="380" y="154" text-anchor="middle">MASTER</text>
+<rect class="lb" x="34" y="168" width="236" height="46" rx="4"/><text class="th" x="44" y="187">HAProxy</text><text class="ts" x="44" y="204">:443 TLS · sonde /ready · limite de débit</text>
+<rect class="lb" x="278" y="168" width="128" height="46" rx="4"/><text class="th" x="288" y="187">keepalived</text><text class="ts" x="288" y="204">surveille HAProxy</text>
+<rect class="nd" x="34" y="228" width="118" height="48" rx="4"/><text class="t" x="44" y="246">app1</text><text class="ts" x="44" y="263">HelpDesk :8001</text>
+<rect class="nd" x="161" y="228" width="118" height="48" rx="4"/><text class="t" x="171" y="246">app2</text><text class="ts" x="171" y="263">HelpDesk :8002</text>
+<rect class="nd" x="288" y="228" width="118" height="48" rx="4"/><text class="t" x="298" y="246">shop1</text><text class="ts" x="298" y="263">Boutique :8101</text>
+<rect class="dt" x="34" y="292" width="372" height="46" rx="4"/><text class="th" x="44" y="311">PostgreSQL · primaire</text><text class="ts" x="44" y="328">bases helpdesk et shop · lecture/écriture</text>
+<rect class="nd" x="34" y="350" width="182" height="46" rx="4"/><text class="t" x="44" y="369">Sentinel 1</text><text class="ts" x="44" y="386">surveille le maître Redis</text>
+<rect class="dt" x="224" y="350" width="182" height="46" rx="4"/><text class="th" x="234" y="369">Redis · maître</text><text class="ts" x="234" y="386">sessions des utilisateurs</text>
+<rect class="nd" x="34" y="410" width="372" height="46" rx="4"/><text class="t" x="44" y="429">Prometheus + Grafana</text><text class="ts" x="44" y="446">grafana.lab.local · alertes</text>
+<rect class="nd" x="34" y="470" width="372" height="62" rx="4" stroke-dasharray="3 3"/><text class="t" x="44" y="490">Chaque VM est autonome</text><text class="ts" x="44" y="507">Pare-feu : ports internes ouverts à l'autre VM seulement</text><text class="ts" x="44" y="522">Conteneurs limités en mémoire, sans privilèges inutiles</text>
+<!-- VM2 -->
+<rect class="vm" x="480" y="130" width="400" height="415" rx="6"/><text class="th" x="494" y="154">VM2</text><text class="ts" x="528" y="154">192.168.102.146</text>
+<rect class="tb2" x="802" y="140" width="64" height="19" rx="3"/><text class="tgt" x="834" y="154" text-anchor="middle">BACKUP</text>
+<rect class="lb" x="494" y="168" width="128" height="46" rx="4"/><text class="th" x="504" y="187">keepalived</text><text class="ts" x="504" y="204">reprend la VIP</text>
+<rect class="lb" x="630" y="168" width="236" height="46" rx="4"/><text class="th" x="640" y="187">HAProxy</text><text class="ts" x="640" y="204">:443 TLS · sonde /ready · limite de débit</text>
+<rect class="nd" x="494" y="228" width="118" height="48" rx="4"/><text class="t" x="504" y="246">app3</text><text class="ts" x="504" y="263">HelpDesk :8003</text>
+<rect class="nd" x="621" y="228" width="118" height="48" rx="4"/><text class="t" x="631" y="246">app4</text><text class="ts" x="631" y="263">HelpDesk :8004</text>
+<rect class="nd" x="748" y="228" width="118" height="48" rx="4"/><text class="t" x="758" y="246">shop2</text><text class="ts" x="758" y="263">Boutique :8102</text>
+<rect class="dt" x="494" y="292" width="372" height="46" rx="4"/><text class="th" x="504" y="311">PostgreSQL · réplica</text><text class="ts" x="504" y="328">copie en lecture seule · se promeut seul</text>
+<rect class="dt" x="494" y="350" width="182" height="46" rx="4"/><text class="th" x="504" y="369">Redis · réplique</text><text class="ts" x="504" y="386">copie des sessions</text>
+<rect class="nd" x="684" y="350" width="182" height="46" rx="4"/><text class="t" x="694" y="369">Sentinel 2 et 3</text><text class="ts" x="694" y="386">quorum 2 sur 3</text>
+<rect class="nd" x="494" y="410" width="372" height="46" rx="4"/><text class="t" x="504" y="429">Prometheus + Grafana</text><text class="ts" x="504" y="446">scrute les deux VM · secours de Grafana</text>
+<rect class="dt" x="494" y="470" width="372" height="62" rx="4"/><text class="th" x="504" y="490">Sauvegarde nocturne</text><text class="ts" x="504" y="507">pg_dump des deux bases + SHA-256, prise sur le réplica</text><text class="ts" x="504" y="522">test de restauration mensuel</text>
+<!-- liens -->
+<line class="lr" x1="406" y1="191" x2="494" y2="191" marker-start="url(#w)" marker-end="url(#w)"/><text class="ts" x="450" y="184" text-anchor="middle">VRRP</text>
+<line class="lr" x1="406" y1="315" x2="494" y2="315" marker-end="url(#w)"/><text class="ts" x="450" y="309" text-anchor="middle">réplication</text>
+<line class="lr" x1="406" y1="373" x2="494" y2="373" marker-end="url(#w)"/><text class="ts" x="450" y="367" text-anchor="middle">réplication</text>
+<!-- pannes -->
+<circle class="mk" cx="152" cy="228" r="10"/><text class="mt" x="152" y="232">S1</text>
+<circle class="mk" cx="270" cy="168" r="10"/><text class="mt" x="270" y="172">S2</text>
+<circle class="mk" cx="866" cy="130" r="10"/><text class="mt" x="866" y="134">S3</text>
+<circle class="mk" cx="406" cy="292" r="10"/><text class="mt" x="406" y="296">S4</text>
+<circle class="mk" cx="406" cy="350" r="10"/><text class="mt" x="406" y="354">S5</text>
+<circle class="mk" cx="866" cy="470" r="10"/><text class="mt" x="866" y="474">S6</text>
+<circle class="mk" cx="610" cy="70" r="10"/><text class="mt" x="610" y="74">S7</text>
+</svg></div>
+<div class="tb"><table><thead><tr><th>Avantage du load balancer</th><th>Où on le voit</th><th>Exigence SMCA servie</th></tr></thead><tbody>
+<tr><td>Plus de point de défaillance unique côté application</td><td>HAProxy répartit sur 4 instances HelpDesk et 2 boutiques</td><td>Résilience, réduction du RTO</td></tr>
+<tr><td>Détection de panne par la santé réelle</td><td>Sonde <code>/ready</code> : base et Redis joignables</td><td>Détection et réponse rapides</td></tr>
+<tr><td>Point d'entrée lui-même redondant</td><td>HAProxy sur chaque VM + keepalived (VIP unique)</td><td>Pas de point unique en entrée</td></tr>
+<tr><td>Maintenance sans coupure</td><td>On retire une instance ou une VM, le trafic continue</td><td>Continuité pendant les changements</td></tr>
+<tr><td>Protection de la capacité</td><td>300 requêtes par 10 s et par IP, page 503 contrôlée</td><td>Protection contre la saturation</td></tr>
+<tr><td>TLS, en-têtes de sécurité, noms de domaine</td><td>Un certificat par nom, HSTS, CSP</td><td>Sécurité de l'information</td></tr></tbody></table></div>
+</section>
+
+<section id="scen"><h2>Scénarios à jouer</h2>
+<p class="m">Chaque scénario correspond au plan de réponse de <code>docs/SMCA.md</code> (clause 8.3). Les cibles sont des objectifs proposés : seule la mesure que vous relevez prouve quelque chose.</p>
+<div class="sg">
+
+<article class="s"><header><span class="id">S1</span><h3>Une instance applicative tombe</h3></header><div class="sb">
+<div><div class="wh">VM1</div><div class="cmd"><pre>docker compose stop app1
+# remise en service
+docker compose start app1</pre><button type="button">Copier</button></div></div>
+<dl><dt>Réponse</dt><dd>HAProxy retire <code>app1</code> après 3 sondes ratées (≈ 6 s) et répartit sur les 3 autres.</dd><dt>Cible</dt><dd>Aucune interruption visible.</dd><dt>Preuve</dt><dd><code>app1</code> rouge dans <code>stats.lab.local</code> ; fiche avec <code>scripts/drill.sh app</code>.</dd><dt>ISO 22301</dt><dd>8.3 stratégie, 8.5 exercice</dd></dl></div></article>
+
+<article class="s"><header><span class="id">S2</span><h3>Le load balancer de la VM porteuse de la VIP tombe</h3></header><div class="sb">
+<div><div class="wh">VM qui porte la VIP (voir scripts/status.sh)</div><div class="cmd"><pre>scripts/drill.sh lb</pre><button type="button">Copier</button></div></div>
+<dl><dt>Réponse</dt><dd>keepalived constate l'échec de la sonde et l'autre VM reprend la VIP.</dd><dt>Cible</dt><dd>≤ 10 s.</dd><dt>Preuve</dt><dd>Fiche <code>drills/…-lb.md</code> : sondes, échecs, durée mesurée. <code>X-LB-Node</code> change de VM.</dd><dt>ISO 22301</dt><dd>8.3, 8.5, 9.1</dd></dl></div></article>
+
+<article class="s"><header><span class="id">S3</span><h3>Une VM est perdue (l'une ou l'autre)</h3></header><div class="sb">
+<div><div class="wh">VM2 (ou VM1) · coupe toute la pile de cette VM</div><div class="cmd"><pre>scripts/drill.sh node
+# retour
+docker compose up -d</pre><button type="button">Copier</button></div></div>
+<dl><dt>Réponse</dt><dd>La VIP et les instances de l'autre VM assurent le service. L'alerte <code>CapaciteReduite</code> se déclenche. Si la VM perdue portait la base primaire, c'est le scénario S4.</dd><dt>Cible</dt><dd>Quelques secondes, capacité réduite.</dd><dt>Preuve</dt><dd>Fiche <code>…-node.md</code>, alerte dans Grafana ; le pied de page de l'application passe de « Servi par app3 · vm2 » à « Servi par app1 · vm1 ».</dd><dt>ISO 22301</dt><dd>8.3, 9.1</dd></dl></div></article>
+
+<article class="s"><header><span class="id">S4</span><h3>La VM qui porte le PostgreSQL primaire est perdue</h3></header><div class="sb">
+<div><div class="wh">VM1 · panne</div><div class="cmd"><pre>docker compose stop</pre><button type="button">Copier</button></div></div>
+<div><div class="wh">VM2 · constater la bascule (aucune commande de reprise)</div><div class="cmd"><pre>docker compose logs -f db
+scripts/status.sh</pre><button type="button">Copier</button></div></div>
+<dl><dt>Réponse</dt><dd>Le réplica de VM2 se promeut seul après 10 s sans primaire (<code>[failover]</code>) ; les instances se reconnectent seules. Pendant ce temps la page affiche « Bascule en cours » et se rafraîchit toute seule.</dd><dt>Cible</dt><dd>RTO ≤ 30 s · RPO de quelques secondes (réplication asynchrone).</dd><dt>Preuve</dt><dd>Durée entre la panne et la ligne « VM2 est maintenant PRIMAIRE » ; créer un ticket écrit sur le nouveau primaire ; pied de page « Servi par … vm2 ».</dd><dt>ISO 22301</dt><dd>8.2 BIA, 8.4 procédures</dd></dl>
+<p class="wa m">Retour de VM1 : <code>docker compose up -d</code> suffit, son conteneur <code>db</code> se reconstruit seul en réplica. Ne supprimez pas le volume.</p></div></article>
+
+<article class="s"><header><span class="id">S5</span><h3>Le maître Redis tombe</h3></header><div class="sb">
+<div><div class="wh">VM1 · reste connecté en admin pendant l'essai</div><div class="cmd"><pre>docker compose stop redis
+# retour : redémarre comme réplique
+docker compose start redis</pre><button type="button">Copier</button></div></div>
+<dl><dt>Réponse</dt><dd>Sentinel promeut la réplique de VM2 ; les sessions sont conservées.</dd><dt>Cible</dt><dd>≈ 5 s (≈ 3,3 s mesuré en test local).</dd><dt>Preuve</dt><dd>Vous restez connecté ; <code>status.sh</code> montre <code>role:slave</code> sur VM1 au retour.</dd><dt>ISO 22301</dt><dd>8.3, 8.5</dd></dl></div></article>
+
+<article class="s"><header><span class="id">S6</span><h3>Données supprimées ou corrompues</h3></header><div class="sb">
+<div><div class="wh">VM2 · démonstration sans risque</div><div class="cmd"><pre>scripts/backup.sh
+scripts/test-restore.sh</pre><button type="button">Copier</button></div></div>
+<div><div class="wh">Primaire · runbook R2 (réel)</div><div class="cmd"><pre>scripts/restore.sh helpdesk &lt;fichier.dump&gt;</pre><button type="button">Copier</button></div></div>
+<dl><dt>Réponse</dt><dd>Restauration depuis la sauvegarde nocturne : la réplication copierait l'erreur, pas la sauvegarde.</dd><dt>Cible</dt><dd>RTO ≤ 1 h · RPO ≤ 24 h.</dd><dt>Preuve</dt><dd><span class="ok">TEST DE RESTAURATION : RÉUSSI</span> à archiver chaque mois.</dd><dt>ISO 22301</dt><dd>8.4 sauvegarde et restauration</dd></dl></div></article>
+
+<article class="s"><header><span class="id">S7</span><h3>Saturation ou abus de requêtes</h3></header><div class="sb">
+<div><div class="wh">VM1 · 600 requêtes en parallèle depuis une seule IP</div><div class="cmd"><pre>seq 600 | xargs -P 40 -I{} curl -sk --resolve helpdesk.lab.local:443:192.168.102.200 -o /dev/null -w '%{http_code}\n' https://helpdesk.lab.local/login | sort | uniq -c</pre><button type="button">Copier</button></div></div>
+<dl><dt>Réponse</dt><dd>Au-delà de 300 requêtes par 10 s, HAProxy répond 429 à cette IP ; les autres utilisateurs ne sont pas touchés.</dd><dt>Cible</dt><dd>Service préservé pour les autres.</dd><dt>Preuve</dt><dd>La sortie contient des <code>200</code> puis des <code>429</code>.</dd><dt>ISO 22301</dt><dd>8.3, 6 risques</dd></dl></div></article>
+</div></section>
+
+<section id="ordre"><h2>Ordre conseillé pour 15 minutes</h2>
+<div class="card"><p><b>S7</b> (1 min), <b>S1</b> (2 min), <b>S2</b> (3 min), <b>S5</b> (2 min), <b>S6</b> test de restauration (2 min), puis <b>S4</b> (4 min) en fin de démo car il demande le retour de VM1. <b>S3</b> est facultatif : à jouer sur VM2 seulement si le temps le permet, avant S4.</p>
+<p class="m" style="margin-top:8px">Avant de commencer, vérifiez avec <code>scripts/status.sh</code> : VIP sur VM1, primaire sur VM1, Redis maître sur VM1, tous les services en bonne santé.</p></div></section>
+
+<section id="limites"><h2>Limites à annoncer</h2>
+<div class="card"><ul style="margin:0;padding-left:1.1em;display:flex;flex-direction:column;gap:6px">
+<li>Réplication asynchrone : les dernières transactions avant une panne peuvent être perdues (RPO supérieur à zéro).</li>
+<li>Bascule PostgreSQL automatique mais à deux nœuds sans témoin : une coupure réseau entre les VM, sans panne réelle, peut provoquer une promotion inutile ; les écritures faites sur l'ancien primaire pendant la coupure sont alors perdues.</li>
+<li>Deux VM seulement : perdre VM2 retire le quorum Sentinel, Redis continue de servir sans bascule automatique ; un nœud témoin le corrigerait.</li>
+<li>Si les deux VM sont sur le même hôte physique, la panne de l'hôte les emporte toutes les deux.</li>
+<li>Autorité de certification locale de laboratoire : à remplacer par une autorité reconnue en production.</li></ul></div></section>
+</div>
+<script>document.querySelectorAll('.cmd').forEach(function(b){var n=b.querySelector('button'),p=b.querySelector('pre');n.addEventListener('click',function(){var t=p.innerText;function f(){var r=document.createRange();r.selectNodeContents(p);var s=getSelection();s.removeAllRanges();s.addRange(r);n.textContent='Sélectionné'}try{navigator.clipboard?navigator.clipboard.writeText(t).then(function(){n.textContent='Copié'},f):f()}catch(e){f()}setTimeout(function(){n.textContent='Copier'},1800)})})</script>
+</body></html>

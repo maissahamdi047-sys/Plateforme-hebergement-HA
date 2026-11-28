@@ -1,0 +1,33 @@
+groups:
+  - name: continuite
+    rules:
+      - alert: LoadBalancerInjoignable
+        expr: up{job="haproxy"} == 0
+        for: 10s
+        labels: { severite: critique }
+        annotations: { resume: "Load balancer {{ $labels.instance }} injoignable (bascule keepalived attendue)" }
+      - alert: InstanceApplicativeHorsService
+        expr: haproxy_server_status{proxy=~"be_.*"} == 0
+        for: 15s
+        labels: { severite: majeure }
+        annotations: { resume: "Serveur {{ $labels.server }} ({{ $labels.proxy }}) retiré du pool par HAProxy" }
+      - alert: ServiceIndisponible
+        expr: max by (proxy) (haproxy_backend_active_servers{proxy=~"be_.*"}) == 0
+        for: 10s
+        labels: { severite: critique }
+        annotations: { resume: "Aucun serveur actif pour {{ $labels.proxy }} : service indisponible (base ou Redis ?)" }
+      - alert: CapaciteReduite
+        expr: max by (proxy) (haproxy_backend_active_servers{proxy=~"be_.*"}) < 2
+        for: 30s
+        labels: { severite: majeure }
+        annotations: { resume: "{{ $labels.proxy }} fonctionne avec moins de 2 serveurs : plus de redondance" }
+      - alert: ErreursServeur
+        expr: sum(rate(haproxy_backend_http_responses_total{code="5xx"}[1m])) > 1
+        for: 30s
+        labels: { severite: majeure }
+        annotations: { resume: "Taux d'erreurs 5xx anormal" }
+      - alert: EchecsConnexionEleves
+        expr: sum(rate(helpdesk_login_failures_total[5m])) > 0.5
+        for: 2m
+        labels: { severite: securite }
+        annotations: { resume: "Beaucoup d'échecs de connexion : tentative de force brute possible" }

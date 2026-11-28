@@ -1,0 +1,6 @@
+HTTP/1.0 503 Service Unavailable
+Cache-Control: no-cache
+Connection: close
+Content-Type: text/html; charset=utf-8
+
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>Service temporairement indisponible</title><style>body{font:16px system-ui,sans-serif;background:#f4f6fb;color:#1e293b;display:grid;place-items:center;height:100vh;margin:0}div{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:32px 40px;max-width:460px}h1{margin:0 0 8px;font-size:1.3rem}p{color:#64748b;margin:6px 0}</style></head><body><div><h1>Service temporairement indisponible</h1><p>La plateforme bascule sur un serveur de secours (plan de continuité d’activité).</p><p>Cette page se rafraîchit toute seule : le service revient dès que la bascule est terminée.</p></div></body></html>

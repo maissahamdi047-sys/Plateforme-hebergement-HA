@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: hosting
+    folder: Plateforme
+    type: file
+    options: { path: /var/lib/grafana/dashboards }

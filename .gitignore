@@ -1,0 +1,24 @@
+# Secrets
+.env
+*.key
+*.pem
+*.p12
+secrets/
+# Données des conteneurs
+data/
+pgdata/
+redis-data/
+grafana-data/
+prometheus-data/
+# Config spécifique à chaque VM
+.env.vm1
+.env.vm2
+# Divers
+*.log
+*.zip
+*.vdi
+*.vmdk
+*.ova
+# CA privée et fichiers générés par scripts/setup.sh (certificats, clés, configs avec mots de passe)
+ca/
+run/

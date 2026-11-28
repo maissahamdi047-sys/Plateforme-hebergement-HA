@@ -1,0 +1,205 @@
+# Plateforme d'hébergement sur 2 VM. Le même fichier sert aux deux : COMPOSE_PROFILES=vm1 ou vm2 (défini par scripts/setup.sh).
+# Tous les conteneurs sont en réseau "host" : pas de NAT Docker, le pare-feu de la VM s'applique réellement
+# et PostgreSQL / Redis voient l'IP réelle des clients.
+name: hosting
+
+x-base: &base
+  restart: unless-stopped
+  network_mode: host
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
+x-hd-env: &hd-env
+  NODE: ${NODE}
+  BIND_IP: ${NODE_IP}
+  DB_HOSTS: ${VM1_IP}:5432,${VM2_IP}:5432
+  DB_NAME: helpdesk
+  DB_USER: helpdesk
+  DB_PASSWORD: ${HD_DB_PASSWORD}
+  REDIS_SENTINELS: ${VM1_IP}:26379,${VM2_IP}:26379,${VM2_IP}:26380
+  REDIS_MASTER: hosting
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+  REDIS_DB: "0"
+  SEED_PASSWORD: ${SEED_PASSWORD}
+  SEED_DEMO: ${SEED_DEMO:-1}
+  PROMETHEUS_MULTIPROC_DIR: /tmp/prom
+
+x-shop-env: &shop-env
+  NODE: ${NODE}
+  BIND_IP: ${NODE_IP}
+  DB_HOSTS: ${VM1_IP}:5432,${VM2_IP}:5432
+  DB_NAME: shop
+  DB_USER: shop
+  DB_PASSWORD: ${SHOP_DB_PASSWORD}
+  REDIS_SENTINELS: ${VM1_IP}:26379,${VM2_IP}:26379,${VM2_IP}:26380
+  REDIS_MASTER: hosting
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+  REDIS_DB: "1"
+  SEED_PASSWORD: ${SEED_PASSWORD}
+  SEED_DEMO: ${SEED_DEMO:-1}
+  PROMETHEUS_MULTIPROC_DIR: /tmp/prom
+
+x-app: &app
+  <<: *base
+  build: ./app
+  image: hp-app:2.0
+  read_only: true
+  tmpfs: ["/tmp"]
+  mem_limit: 256m
+  cpus: 1.0
+
+x-shop: &shop
+  <<: *base
+  build: ./shop
+  image: hp-shop:2.0
+  read_only: true
+  tmpfs: ["/tmp"]
+  mem_limit: 256m
+  cpus: 1.0
+
+x-redis: &redis-env
+  NODE_IP: ${NODE_IP}
+  DEFAULT_MASTER_IP: ${VM1_IP}
+  SENTINELS: ${VM1_IP}:26379,${VM2_IP}:26379,${VM2_IP}:26380
+  MASTER_NAME: hosting
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+x-sentinel: &sentinel
+  <<: *base
+  image: redis:7-alpine
+  user: redis
+  read_only: true
+  tmpfs: ["/tmp"]
+  mem_limit: 48m
+  entrypoint: ["/sentinel-entrypoint.sh"]
+
+services:
+  # ───────── entrée : HAProxy + keepalived (IP virtuelle) sur CHAQUE VM ─────────
+  haproxy:
+    <<: *base
+    profiles: [vm1, vm2]
+    image: haproxy:2.9-alpine
+    user: root                       # nécessaire pour lier les ports 80/443 en réseau host ; seule la capacité NET_BIND_SERVICE est conservée
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    mem_limit: 128m
+    volumes:
+      - ./run/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro,z
+      - ./run/certs:/certs:ro,z
+      - ./run/tls:/tls:ro,z
+      - ./haproxy/503.http:/etc/haproxy/errors/503.http:ro,z
+    healthcheck: { test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/lb-ok"], interval: 5s, timeout: 2s, retries: 3 }
+
+  keepalived:
+    <<: *base
+    profiles: [vm1, vm2]
+    build: ./keepalived
+    image: hp-keepalived:2.0
+    cap_add: [NET_ADMIN, NET_BROADCAST, NET_RAW]
+    mem_limit: 32m
+    tmpfs: ["/run"]
+    volumes: ["./run/keepalived.conf:/etc/keepalived/keepalived.conf:ro,z"]
+    depends_on: [haproxy]
+
+  # ───────── Client A : HelpDesk ─────────
+  app1: { <<: *app, profiles: [vm1], environment: { <<: *hd-env, APP_NAME: app1, PORT: "8001" }, healthcheck: &hc1 { test: ["CMD-SHELL", "python -c \"import os,urllib.request as u;u.urlopen('http://%s:%s/health'%(os.environ['BIND_IP'],os.environ['PORT']),timeout=2)\""], interval: 10s, timeout: 3s, retries: 3 } }
+  app2: { <<: *app, profiles: [vm1], environment: { <<: *hd-env, APP_NAME: app2, PORT: "8002" }, healthcheck: *hc1 }
+  app3: { <<: *app, profiles: [vm2], environment: { <<: *hd-env, APP_NAME: app3, PORT: "8003" }, healthcheck: *hc1 }
+  app4: { <<: *app, profiles: [vm2], environment: { <<: *hd-env, APP_NAME: app4, PORT: "8004" }, healthcheck: *hc1 }
+
+  # ───────── Client B : Boutique ─────────
+  shop1: { <<: *shop, profiles: [vm1], environment: { <<: *shop-env, APP_NAME: shop1, PORT: "8101" }, healthcheck: *hc1 }
+  shop2: { <<: *shop, profiles: [vm2], environment: { <<: *shop-env, APP_NAME: shop2, PORT: "8102" }, healthcheck: *hc1 }
+
+  # ───────── Données : PostgreSQL (primaire sur VM1, réplica en streaming sur VM2) ; bascule AUTOMATIQUE : db/failover.sh ─────────
+  db:
+    <<: *base
+    profiles: [vm1, vm2]
+    image: postgres:16-alpine
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]   # requis par l'image officielle
+    mem_limit: 384m
+    stop_signal: SIGINT              # arrêt « fast » : on n'attend pas les clients, le réplica reçoit tout le WAL
+    stop_grace_period: 20s
+    entrypoint: ["/entrypoint.sh"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_SUPER_PASSWORD}
+      HD_DB_PASSWORD: ${HD_DB_PASSWORD}
+      SHOP_DB_PASSWORD: ${SHOP_DB_PASSWORD}
+      REPL_PASSWORD: ${REPL_PASSWORD}
+      NODE: ${NODE}
+      NODE_IP: ${NODE_IP}
+      DB_ROLE: ${DB_ROLE:-primary}
+      PRIMARY_IP: ${PEER_IP}
+      FAILOVER_AFTER: ${FAILOVER_AFTER:-10}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/entrypoint.sh:/entrypoint.sh:ro,z
+      - ./db/failover.sh:/failover.sh:ro,z
+      - ./db/00-init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro,z
+      - ./run/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro,z
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h $${NODE_IP} -U postgres"], interval: 5s, timeout: 3s, retries: 10 }
+
+  # ───────── Données : Redis (maître VM1 + réplica VM2) et 3 sentinelles (1 sur VM1, 2 sur VM2) ─────────
+  redis:
+    <<: *base
+    profiles: [vm1, vm2]
+    image: redis:7-alpine
+    user: redis
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 192m
+    entrypoint: ["/entrypoint.sh"]
+    environment: { <<: *redis-env, REDIS_MAXMEMORY: 128mb }
+    volumes: ["redisdata:/data", "./redis/entrypoint.sh:/entrypoint.sh:ro,z"]
+    healthcheck: { test: ["CMD-SHELL", "redis-cli -h $${NODE_IP} -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep -q PONG"], interval: 5s, timeout: 3s, retries: 5 }
+
+  sentinel1:
+    <<: *sentinel
+    profiles: [vm1]
+    environment: { <<: *redis-env, SENTINEL_PORT: "26379", QUORUM: "2" }
+    volumes: ["sentinel1data:/data", "./redis/sentinel-entrypoint.sh:/sentinel-entrypoint.sh:ro,z"]
+  sentinel2:
+    <<: *sentinel
+    profiles: [vm2]
+    environment: { <<: *redis-env, SENTINEL_PORT: "26379", QUORUM: "2" }
+    volumes: ["sentinel2data:/data", "./redis/sentinel-entrypoint.sh:/sentinel-entrypoint.sh:ro,z"]
+  sentinel3:
+    <<: *sentinel
+    profiles: [vm2]
+    environment: { <<: *redis-env, SENTINEL_PORT: "26380", QUORUM: "2" }
+    volumes: ["sentinel3data:/data", "./redis/sentinel-entrypoint.sh:/sentinel-entrypoint.sh:ro,z"]
+
+  # ───────── Supervision (sur chaque VM : elle survit à la perte de l'autre) ─────────
+  prometheus:
+    <<: *base
+    profiles: [vm1, vm2]
+    image: prom/prometheus:v2.54.1
+    mem_limit: 192m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.listen-address=127.0.0.1:9090
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=500MB
+    volumes: ["./run/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z", "./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro,z", "promdata:/prometheus"]
+
+  grafana:
+    <<: *base
+    profiles: [vm1, vm2]
+    image: grafana/grafana:11.2.0
+    mem_limit: 192m
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_SERVER_HTTP_ADDR: ${NODE_IP}
+      GF_SERVER_HTTP_PORT: "3000"
+      GF_SERVER_DOMAIN: ${DOMAIN_GRAFANA:-grafana.lab.local}
+      GF_SERVER_ROOT_URL: https://${DOMAIN_GRAFANA:-grafana.lab.local}/
+      GF_SERVER_PROTOCOL: https
+      GF_SERVER_CERT_FILE: /etc/grafana/tls/node.crt
+      GF_SERVER_CERT_KEY: /etc/grafana/tls/node.key
+    volumes: ["./grafana/provisioning:/etc/grafana/provisioning:ro,z", "./grafana/dashboards:/var/lib/grafana/dashboards:ro,z", "./run/tls:/etc/grafana/tls:ro,z", "gfdata:/var/lib/grafana"]
+
+volumes: { pgdata: {}, redisdata: {}, sentinel1data: {}, sentinel2data: {}, sentinel3data: {}, promdata: {}, gfdata: {} }
